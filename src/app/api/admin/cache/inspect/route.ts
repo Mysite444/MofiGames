@@ -287,7 +287,7 @@ export async function GET(request: NextRequest) {
       verdict: isIsr ? "pass" : "fail",
       note: isIsr
         ? `s-maxage=${sm}s — ISR active. X-Vercel-Cache: ${categoriesPage.headers.xVercelCache ?? "absent"}.`
-        : "No s-maxage — /categories is not ISR-cached. Verify Phase 6B (export const revalidate = 300) was deployed.",
+        : "No s-maxage — /categories is not ISR-cached. Verify Phase 6B (export const revalidate = 86400) was deployed.",
     });
   }
 
@@ -308,7 +308,7 @@ export async function GET(request: NextRequest) {
       verdict: isIsr ? "pass" : "fail",
       note: isIsr
         ? `s-maxage=${sm}s — ISR active. X-Vercel-Cache: ${blogPage.headers.xVercelCache ?? "absent"}.`
-        : "No s-maxage — /blog is not ISR-cached. Verify Phase 6C (export const revalidate = 300) was deployed.",
+        : "No s-maxage — /blog is not ISR-cached. Verify Phase 6C (export const revalidate = 86400) was deployed.",
     });
   }
 

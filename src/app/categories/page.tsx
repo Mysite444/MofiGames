@@ -10,7 +10,7 @@ import type { Category } from "@/lib/types";
 // new category added via Admin shows up here and on its own slug page
 // within the same revalidation cycle. Admin saves call revalidatePath so
 // the change is reflected immediately without waiting for the timer.
-export const revalidate = 300;
+export const revalidate = 86400; // 24h — see REVALIDATE in src/lib/cache-config.ts
 
 export const metadata = {
   title: "All Categories — MofiGames",

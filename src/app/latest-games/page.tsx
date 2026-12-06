@@ -10,7 +10,7 @@ import { CategoryDesktopGrid } from "@/components/CategoryDesktopGrid";
 // in src/lib/cache-config.ts (300s). Must stay a literal — Next.js requires
 // static values for route segment config. revalidatePath fires on game
 // publish/unpublish/trash/restore for immediate invalidation.
-export const revalidate = 300;
+export const revalidate = 86400; // 24h — see REVALIDATE in src/lib/cache-config.ts
 
 export const metadata = {
   title: "Latest Games — MofiGames",

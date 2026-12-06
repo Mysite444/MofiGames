@@ -9,7 +9,7 @@ import { buildSitemapIndexXml, buildSitemapHeaders, type SitemapIndexEntry } fro
 // that window. Admin publish operations call revalidateTag(CACHE_TAGS.SITEMAPS)
 // to bust immediately when content is published.
 // Canonical value: REVALIDATE.STATIC_PAGE (3600) in src/lib/cache-config.ts.
-export const revalidate = 3600;
+export const revalidate = 86400; // 24h — see REVALIDATE in src/lib/cache-config.ts
 
 
 // GET /sitemap.xml — the sitemap index (XML Sitemap Management). Lists

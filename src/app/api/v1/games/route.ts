@@ -3,7 +3,7 @@ import { authenticateApiRequest, corsHeaders } from "@/lib/api-auth";
 import { getSecuritySettingsServer } from "@/lib/security-server";
 import { getAllRealGames, getRealGamesByCategory } from "@/lib/games-server";
 import { listGamesV1QuerySchema } from "@/lib/validation";
-import { REVALIDATE } from "@/lib/cache-config";
+import { API_CACHE_SECONDS } from "@/lib/cache-config";
 
 /** GET /api/v1/games — published, publicly-visible games. Requires an
  * API key with the `read:games` scope (Admin → Security → API Keys).
@@ -15,7 +15,7 @@ import { REVALIDATE } from "@/lib/cache-config";
  * caller so this route cannot use export const revalidate (which would
  * cache the response including those headers).  Instead we emit
  * Cache-Control: private, stale-while-revalidate so each API client
- * caches its own copy locally for REVALIDATE.GAME seconds. */
+ * caches its own copy locally for API_CACHE_SECONDS.GAMES seconds. */
 export async function GET(request: NextRequest) {
   const auth = await authenticateApiRequest(request, "read:games");
   if (!auth.ok) return auth.response;
@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
         // stale-while-revalidate lets the client serve the stale list while
         // fetching a fresh copy in the background — zero perceived latency on
         // repeat calls within the grace window.
-        "Cache-Control": `private, max-age=${REVALIDATE.GAME}, stale-while-revalidate=${REVALIDATE.GAME * 2}`,
+        "Cache-Control": `private, max-age=${API_CACHE_SECONDS.GAMES}, stale-while-revalidate=${API_CACHE_SECONDS.GAMES * 2}`,
       },
     }
   );

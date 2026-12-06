@@ -126,10 +126,12 @@ const resolveSlug = cache(async (slug: string): Promise<SlugResolution> => {
 });
 
 // ISR: all public data for this catch-all route (games, categories, tags,
-// CMS pages) is cookie-free after Phase 6A. 300s matches REVALIDATE.GAME
-// in src/lib/cache-config.ts — change it there and here in sync.
+// CMS pages) is cookie-free after Phase 6A. 86400s (24h) matches REVALIDATE.GAME
+// in src/lib/cache-config.ts — change it there and here in sync. Admin saves
+// revalidate the exact affected paths on demand, so the timer is only a
+// safety net and each page costs at most one ISR write per day.
 // Must stay a literal — Next.js route segment config requires static values.
-export const revalidate = 300;
+export const revalidate = 86400; // 24h — see REVALIDATE in src/lib/cache-config.ts
 
 // ---------------------------------------------------------------------------
 // Static params — pre-render all published games + all known categories.

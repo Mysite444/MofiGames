@@ -7,7 +7,7 @@ import { getPageBySlug } from "@/lib/content-server";
 // REVALIDATE.STATIC_PAGE in src/lib/cache-config.ts (3600s). Must stay a
 // literal — Next.js requires static values for route segment config.
 // revalidatePath fires on admin page save for immediate invalidation.
-export const revalidate = 3600;
+export const revalidate = 86400; // 24h — see REVALIDATE in src/lib/cache-config.ts
 
 export const metadata = { title: "Privacy Policy — MofiGames" };
 

@@ -200,6 +200,54 @@ function blockCrossOriginOnPrivateApi(request: NextRequest): NextResponse | null
   return null; // Same-origin — allow through.
 }
 
+
+// ---------------------------------------------------------------------------
+// Junk-URL short-circuit (protects the ISR write quota)
+//
+// Every distinct path that reaches the [slug] catch-all can end up as its own
+// ISR cache entry (including cached 404s), and each one is a billable ISR
+// write. Vulnerability scanners and bots probe thousands of paths that can
+// never exist on this site — /wp-login.php, /.env, /xmlrpc.php, … — so we
+// answer those directly from middleware with a tiny 404 and never invoke the
+// page renderer / ISR layer at all. Real game, category, tag and CMS slugs
+// are plain lowercase words and are never matched by any of these rules.
+// ---------------------------------------------------------------------------
+const JUNK_PATH_PREFIXES = [
+  "/wp-",
+  "/wordpress",
+  "/phpmyadmin",
+  "/pma/",
+  "/xmlrpc",
+  "/cgi-bin",
+  "/vendor/",
+  "/administrator",
+  "/boaform",
+  "/actuator",
+  "/server-status",
+  "/phpinfo",
+  "/.git",
+  "/.svn",
+  "/.aws",
+  "/.ssh",
+  "/.vscode",
+  "/.ds_store",
+];
+const JUNK_PATH_EXTENSIONS =
+  /\.(?:php\d?|phtml|asp|aspx|jsp|jspx|cgi|pl|env|ini|sql|bak|old|orig|swp|conf|config|log|sh|bash|yml|yaml|zip|tar|gz|tgz|rar|7z)$/i;
+const MAX_PATH_LENGTH = 200;
+
+function isJunkPath(pathname: string): boolean {
+  if (pathname.startsWith("/api/") || pathname.startsWith("/admin") || pathname.startsWith("/_next")) {
+    return false;
+  }
+  if (pathname.length > MAX_PATH_LENGTH) return true;
+  const lower = pathname.toLowerCase();
+  // Dot-directories at the root (/.env, /.git/…) — except /.well-known/.
+  if (lower.startsWith("/.") && !lower.startsWith("/.well-known/")) return true;
+  if (JUNK_PATH_PREFIXES.some((p) => lower.startsWith(p))) return true;
+  return JUNK_PATH_EXTENSIONS.test(lower);
+}
+
 /**
  * Refreshes the Supabase auth session cookie on every request, and applies
  * (in order): a CORS block for private API routes, IP/country access rules
@@ -216,6 +264,18 @@ export async function middleware(request: NextRequest) {
   // queries or session refreshes on its behalf.
   const corsRejection = blockCrossOriginOnPrivateApi(request);
   if (corsRejection) return corsRejection;
+
+  // Cheapest check first — no DB, no auth, no ISR. See isJunkPath() above.
+  if (isJunkPath(request.nextUrl.pathname)) {
+    return new NextResponse("Not found", {
+      status: 404,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "public, max-age=3600, s-maxage=86400",
+        "X-Robots-Tag": "noindex",
+      },
+    });
+  }
 
   const blocked = await timed("middleware:applyAccessControl", () => applyAccessControl(request));
   if (blocked) return blocked;

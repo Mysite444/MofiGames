@@ -32,14 +32,58 @@ export const autoSitemapUpdate: JobExecutor = async () => {
   };
 };
 
-export const autoCachePurge: JobExecutor = async () => {
-  revalidatePath("/", "layout");
+// Listing pages whose content depends on many games (rankings, "latest",
+// "updated"…). These are the only pages a scheduled purge ever needs to
+// touch — individual game/category/blog/CMS pages are already revalidated
+// precisely by the admin routes that edit them.
+const LISTING_PATHS = [
+  "/",
+  "/popular-games",
+  "/latest-games",
+  "/updated-games",
+  "/leaderboard",
+  "/categories",
+  "/blog",
+];
+
+/**
+ * IMPORTANT (ISR write quota): this job used to call
+ * revalidatePath("/", "layout"), which marks EVERY page on the site stale.
+ * Scheduled every 30 min, that forced every game/category/tag page to be
+ * re-rendered and re-written to the ISR cache on its next visit — tens of
+ * thousands of billable ISR writes per month on Vercel.
+ *
+ * Default behaviour is now a TARGETED purge of the listing pages only.
+ * A full-site purge is still available deliberately, by setting
+ * `{"fullSite": true}` in this job's config and using "Run now".
+ */
+export const autoCachePurge: JobExecutor = async (_supabase, config) => {
+  if (config?.fullSite === true) {
+    revalidatePath("/", "layout");
+    return {
+      status: "success",
+      itemsProcessed: 1,
+      itemsOk: 1,
+      itemsFailed: 0,
+      summary: { purged: "entire site (layout revalidation)" },
+    };
+  }
+
+  const revalidated: string[] = [];
+  for (const path of LISTING_PATHS) {
+    try {
+      revalidatePath(path);
+      revalidated.push(path);
+    } catch {
+      // Route not present in this build — nothing to revalidate.
+    }
+  }
   return {
     status: "success",
-    itemsProcessed: 1,
-    itemsOk: 1,
+    itemsProcessed: revalidated.length,
+    itemsOk: revalidated.length,
     itemsFailed: 0,
-    summary: { purged: "entire site (layout revalidation)" },
+    summary: { purged: "listing pages only", revalidated },
   };
 };
 

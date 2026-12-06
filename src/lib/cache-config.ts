@@ -43,34 +43,56 @@
 // ISR revalidation windows (exported for page-level `revalidate` exports)
 // ---------------------------------------------------------------------------
 
-export const REVALIDATE = {
-  /** Homepage. Short because Featured / Trending sections change more often
-   *  than other content — admins can also call revalidatePath("/") on save
-   *  for instant reflection. */
-  HOMEPAGE: 60,
+/** One day, in seconds. Page-level `export const revalidate` must be a
+ *  literal in each route file (Next.js statically analyses it), so those
+ *  files hard-code 86400 — keep them in sync with this constant. */
+const ONE_DAY = 86_400;
 
-  /** Individual game pages and the generic [slug] catch-all.  5 minutes is
-   *  a reasonable balance: game metadata doesn't change by the second, but
-   *  admins expect edits to appear within a few minutes even without an
-   *  explicit cache bust (which the admin save route also provides). */
-  GAME: 300,
+/**
+ * WHY 24 HOURS (Vercel Hobby plan: 200K ISR writes / month)
+ * ---------------------------------------------------------
+ * Every time a page's revalidate window elapses and someone requests it, the
+ * regenerated HTML is written back to the ISR cache and billed as ONE ISR
+ * write. With ~hundreds/thousands of game pages on 60s/300s timers, normal
+ * crawler traffic alone burned through the whole monthly quota.
+ *
+ * Time-based revalidation is only a safety net here: every admin save already
+ * calls revalidatePath()/revalidateTag() for exactly the pages it affects, so
+ * edits show up instantly regardless of this timer. Max cost per page is now
+ * ONE write per day (≈30 / month).
+ */
+export const REVALIDATE = {
+  /** Homepage. Admin saves call revalidatePath("/") for instant updates. */
+  HOMEPAGE: ONE_DAY,
+
+  /** Individual game pages and the generic [slug] catch-all. */
+  GAME: ONE_DAY,
 
   /** Category listing page (/categories) and individual category pages. */
-  CATEGORY: 300,
+  CATEGORY: ONE_DAY,
 
   /** Blog post list (/blog) and individual post pages (/blog/[slug]). */
-  POST: 300,
+  POST: ONE_DAY,
 
-  /** Tag pages — same content-change frequency as categories. */
-  TAG: 300,
+  /** Tag pages. */
+  TAG: ONE_DAY,
 
-  /** Static CMS pages (About, Contact, Privacy, Terms…).  1 hour — these
-   *  rarely change and the admin save route revalidates on demand anyway. */
-  STATIC_PAGE: 3_600,
+  /** Static CMS pages (About, Contact, Privacy, Terms…). */
+  STATIC_PAGE: ONE_DAY,
 
-  /** Navigation fragment API route — very short because nav links are
-   *  site-wide and must propagate quickly, but still worth CDN caching. */
+  /** Navigation fragment API route (NOT an ISR page — plain CDN caching of
+   *  a route handler, no ISR write cost). Kept short so nav edits propagate. */
   NAV_FRAGMENT: 30,
+} as const;
+
+/**
+ * Client-side cache lifetime for the public /api/v1/* JSON endpoints.
+ * Deliberately independent of REVALIDATE.* (which now means "ISR page
+ * regeneration window"): API consumers should NOT hold data for 24 h.
+ */
+export const API_CACHE_SECONDS = {
+  GAMES: 300,
+  CATEGORIES: 300,
 } as const;
 
 // ---------------------------------------------------------------------------

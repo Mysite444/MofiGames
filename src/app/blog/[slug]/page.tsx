@@ -10,7 +10,7 @@ import { RichContent } from "@/components/RichContent";
 // /categories pattern. Admin publish/edit/unpublish calls
 // revalidatePath("/blog/[slug]") for immediate cache invalidation (see posts
 // route handler).
-export const revalidate = 300;
+export const revalidate = 86400; // 24h — see REVALIDATE in src/lib/cache-config.ts
 
 // Pre-render all currently-published posts at build time so first visitors
 // get a static CDN response. Unknown slugs (dynamicParams = true by default)

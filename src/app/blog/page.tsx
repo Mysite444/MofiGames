@@ -5,7 +5,7 @@ import { getPublishedPosts } from "@/lib/content-server";
 // ISR: post list is public, cookie-free. Revalidate every 300s so newly
 // published posts appear without a full redeploy. Admin publish/unpublish
 // calls revalidatePath("/blog") for immediate reflection (see posts route).
-export const revalidate = 300;
+export const revalidate = 86400; // 24h — see REVALIDATE in src/lib/cache-config.ts
 
 export const metadata = {
   title: "Blog & News — MofiGames",

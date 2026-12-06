@@ -45,7 +45,7 @@ import type { Metadata } from "next";
 // the admin purges the relevant fragment-cache key from the cache panel.
 // Canonical value: REVALIDATE.HOMEPAGE in src/lib/cache-config.ts.
 // Must stay a literal — Next.js route segment config requires static values.
-export const revalidate = 60;
+export const revalidate = 86400; // 24h — see REVALIDATE in src/lib/cache-config.ts
 
 // Home Page SEO (Advanced SEO Module) — title/description/OG override from
 // Admin → SEO Management → Global Settings; Organization/WebSite JSON-LD
