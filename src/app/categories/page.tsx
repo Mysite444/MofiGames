@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { LayoutGrid } from "lucide-react";
 import { mergeAllCategoriesWithDb } from "@/lib/categories";
-import { getAllRealGames, getAllRealCategories } from "@/lib/games-server";
+import { getAllRealGamesLight, getAllRealCategories } from "@/lib/games-server";
 import { iconMap } from "@/lib/icon-map";
 import type { Category } from "@/lib/types";
 
@@ -18,7 +18,7 @@ export const metadata = {
 };
 
 export default async function CategoriesPage() {
-  const [realGames, realCategories] = await Promise.all([getAllRealGames(), getAllRealCategories()]);
+  const [realGames, realCategories] = await Promise.all([getAllRealGamesLight(), getAllRealCategories()]);
 
   // DB values overwrite static fields (name, icon, colors, SEO …) for the
   // 18 built-in genres; custom DB-only categories are appended at the end.

@@ -1,6 +1,6 @@
 import { RefreshCw } from "lucide-react";
 import { getCategoryBySlug, mergeCategoryWithDb } from "@/lib/categories";
-import { getAllRealGames, getAllRealCategories } from "@/lib/games-server";
+import { getAllRealGamesLight, getAllRealCategories } from "@/lib/games-server";
 import { FeaturedBanner } from "@/components/FeaturedBanner";
 import { CategoryGrid } from "@/components/CategoryGrid";
 import { CategoryPageHeading } from "@/components/CategoryPageHeading";
@@ -18,7 +18,7 @@ export const metadata = {
 };
 
 export default async function UpdatedGamesPage() {
-  const [realGames, realCategories] = await Promise.all([getAllRealGames(), getAllRealCategories()]);
+  const [realGames, realCategories] = await Promise.all([getAllRealGamesLight(), getAllRealCategories()]);
   function categoryFor(slug: string) {
     // DB data wins for built-in categories so admin edits are reflected here.
     const staticCat = getCategoryBySlug(slug);

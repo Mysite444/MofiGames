@@ -11,7 +11,7 @@ import {
   getRealGamesByCategory,
   getPublishedGameSlugsForStaticParams,
   getAllRealCategoriesForStaticParams,
-  getAllRealGames,
+  getAllRealGamesLight,
   getAllRealCategories,
   isCurrentUserAdmin,
 } from "@/lib/games-server";
@@ -415,7 +415,7 @@ async function GamePageLayout({
 // ===========================================================================
 async function CategoryRenderer({ slug }: { slug: string }) {
   const [realGames, realCategories, settings] = await Promise.all([
-    getAllRealGames(),
+    getAllRealGamesLight(),
     getAllRealCategories(),
     getSeoSettings(),
   ]);

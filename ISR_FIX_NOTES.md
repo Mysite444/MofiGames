@@ -21,3 +21,10 @@
 ## Still possible sources (not changed)
 - Saving Site Identity runs a full-site layout revalidation (needed for favicon/logo; rare admin action).
 - Each deploy re-renders pages on first request after build.
+
+## Mobile slowness fix (added later)
+Cause: on EVERY visit, every browser downloaded all published games with `select("*")` (~100 columns each, incl. full `content`, `instructions` and ~35 SEO columns) just to build menu/search. Listing pages also embedded those full rows in their HTML.
+- `src/lib/games-mapping.ts`: new `GAME_LIST_COLUMNS` (light columns only).
+- `src/lib/supabase/real-games-client.ts`: browser query now selects only those columns.
+- `src/lib/games-server.ts`: new `getAllRealGamesLight()`; home, categories, latest/updated/popular, leaderboard and category pages use it. Game detail pages still load the full row. `/api/v1/games` unchanged.
+Also check Admin → Cache → Preloading & Prefetching: avoid "eager" link prefetch / "prerender" speculative loading (heavy on phones, and each prefetch of a stale page can cost an ISR write).

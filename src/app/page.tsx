@@ -16,7 +16,7 @@ import {
   getOriginalsMerged,
   getLeaderboardMerged,
 } from "@/lib/curated-games";
-import { getAllRealGames, getAllRealCategories } from "@/lib/games-server";
+import { getAllRealGamesLight, getAllRealCategories } from "@/lib/games-server";
 import { getOrSetFragment } from "@/lib/fragment-cache";
 import {
   getHomepageSectionOverrides,
@@ -112,7 +112,7 @@ export default async function HomePage() {
     "homepage:batch1(games+categories+sections+pinned)",
     () =>
       Promise.all([
-        getAllRealGames(),
+        getAllRealGamesLight(),
         getAllRealCategories(),
         getHomepageSectionOverrides(),
         getHomepageSectionPinnedGameIds(),

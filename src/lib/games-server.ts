@@ -8,7 +8,7 @@ import {
   isNextControlFlowError,
   DEFAULT_SUPABASE_TIMEOUT_MS,
 } from "./supabase/timeout-fetch";
-import { mapDbGameRow, mapDbCategoryRow, type DbGameRow, type DbCategoryRow } from "./games-mapping";
+import { mapDbGameRow, mapDbCategoryRow, GAME_LIST_COLUMNS, type DbGameRow, type DbCategoryRow } from "./games-mapping";
 import { getOrSetFragment } from "./fragment-cache";
 import { getOrSetMetadataCache, getGameMetadataBypassForAdminsSetting } from "./metadata-cache";
 import {
@@ -386,6 +386,38 @@ export async function getAllRealGames(): Promise<Game[]> {
     } catch (err) {
       if (isNextControlFlowError(err)) throw err;
       console.error("[games-server] getAllRealGames falling back to static snapshot:", err);
+      return fallbackGames();
+    }
+  });
+}
+
+/** Same as getAllRealGames() but WITHOUT the heavy per-game text (`content`,
+ * `instructions`, `controls`, SEO/OG/Twitter/schema columns). Used by the
+ * listing pages (home, categories, latest/updated/popular, leaderboard,
+ * category pages), whose Game objects are passed to client components and
+ * therefore embedded in the page HTML — full rows made those pages many
+ * times larger than necessary, which is slow on mobile. A game's own page
+ * still loads the full row via getPublicGameBySlug(). Lives in the same
+ * "game-cards" fragment group, so every admin game write purges it too. */
+export async function getAllRealGamesLight(): Promise<Game[]> {
+  return getOrSetFragment("game-cards", "all-games-light", async () => {
+    try {
+      const supabase = createPublicClient();
+      const { data, error } = await withTimeout(
+        supabase
+          .from("games")
+          .select(GAME_LIST_COLUMNS)
+          .eq("is_published", true)
+          .eq("visibility", "public")
+          .order("created_at", { ascending: false }),
+        DEFAULT_SUPABASE_TIMEOUT_MS,
+        "all games (light)"
+      );
+      if (error || !data) throw error ?? new Error("all games (light): empty response");
+      return (data as unknown as DbGameRow[]).map((row) => mapDbGameRow(row, blobBaseUrl()));
+    } catch (err) {
+      if (isNextControlFlowError(err)) throw err;
+      console.error("[games-server] getAllRealGamesLight falling back to static snapshot:", err);
       return fallbackGames();
     }
   });

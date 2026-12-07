@@ -1,6 +1,6 @@
 import { Sparkles } from "lucide-react";
 import { getCategoryBySlug, mergeCategoryWithDb } from "@/lib/categories";
-import { getAllRealGames, getAllRealCategories } from "@/lib/games-server";
+import { getAllRealGamesLight, getAllRealCategories } from "@/lib/games-server";
 import { FeaturedBanner } from "@/components/FeaturedBanner";
 import { CategoryGrid } from "@/components/CategoryGrid";
 import { CategoryPageHeading } from "@/components/CategoryPageHeading";
@@ -18,7 +18,7 @@ export const metadata = {
 };
 
 export default async function LatestGamesPage() {
-  const [realGames, realCategories] = await Promise.all([getAllRealGames(), getAllRealCategories()]);
+  const [realGames, realCategories] = await Promise.all([getAllRealGamesLight(), getAllRealCategories()]);
   function categoryFor(slug: string) {
     // DB data wins for built-in categories so admin edits are reflected here.
     const staticCat = getCategoryBySlug(slug);
@@ -27,7 +27,7 @@ export default async function LatestGamesPage() {
     return mergeCategoryWithDb(staticCat, dbCat);
   }
 
-  // Real games are already fetched most-recent-first by getAllRealGames(),
+  // Real games are already fetched most-recent-first by getAllRealGamesLight(),
   // NEW-tagged ones lead within that so a manual admin tag still surfaces.
   const newTagged = realGames.filter((g) => g.tag === "NEW");
   const rest = realGames.filter((g) => g.tag !== "NEW");

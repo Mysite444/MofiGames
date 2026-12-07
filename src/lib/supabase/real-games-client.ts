@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { createClient } from "./client";
-import { mapDbGameRow, mapDbCategoryRow, type DbGameRow, type DbCategoryRow } from "../games-mapping";
+import { mapDbGameRow, mapDbCategoryRow, GAME_LIST_COLUMNS, type DbGameRow, type DbCategoryRow } from "../games-mapping";
 import { getCategoryBySlug, mergeCategoryWithDb } from "../categories";
 import type { Game, Category } from "../types";
 
@@ -48,7 +48,7 @@ function ensureLoaded() {
   Promise.all([
     supabase
       .from("games")
-      .select("*")
+      .select(GAME_LIST_COLUMNS)
       .eq("is_published", true)
       .eq("visibility", "public")
       .order("created_at", { ascending: false }),
@@ -61,7 +61,7 @@ function ensureLoaded() {
       .select("game_id")
       .order("position", { ascending: true }),
   ]).then(([gamesRes, categoriesRes, mobileRes]) => {
-    games = (gamesRes.data ?? []).map((row) => mapDbGameRow(row as DbGameRow, gameFilesBaseUrl));
+    games = (gamesRes.data ?? []).map((row) => mapDbGameRow(row as unknown as DbGameRow, gameFilesBaseUrl));
     categories = (categoriesRes.data ?? []).map((row) => mapDbCategoryRow(row as DbCategoryRow));
     mobilePinIds = (mobileRes.data ?? []).map((r) => r.game_id as string);
     ready = true;

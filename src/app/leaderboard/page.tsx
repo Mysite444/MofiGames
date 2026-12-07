@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Medal, Star, Trophy } from "lucide-react";
 import { getCategoryBySlug, mergeCategoryWithDb } from "@/lib/categories";
 import { formatPlays } from "@/lib/format-plays";
-import { getAllRealGames, getAllRealCategories } from "@/lib/games-server";
+import { getAllRealGamesLight, getAllRealCategories } from "@/lib/games-server";
 import { GameThumbnail } from "@/components/GameThumbnail";
 import { FeaturedBanner } from "@/components/FeaturedBanner";
 
@@ -18,7 +18,7 @@ export const metadata = {
 };
 
 export default async function LeaderboardPage() {
-  const [realGames, realCategories] = await Promise.all([getAllRealGames(), getAllRealCategories()]);
+  const [realGames, realCategories] = await Promise.all([getAllRealGamesLight(), getAllRealCategories()]);
   function categoryFor(slug: string) {
     // DB data wins for built-in categories so admin edits are reflected here.
     const staticCat = getCategoryBySlug(slug);
