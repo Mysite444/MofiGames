@@ -1,9 +1,14 @@
-"use client";
-
 /**
  * MobileTemplateRenderer
  *
- * Client component that:
+ * SERVER component (no hooks). It deliberately runs on the server so the
+ * full realGames array is NOT serialised into the page payload once per
+ * section — only the handful of games each template actually renders cross
+ * the server→client boundary. (It used to be a client component, which
+ * shipped every game to the browser as props, inflating the HTML and
+ * delaying hydration on phones.) Pure rendering — adds no ISR writes.
+ *
+ * Responsibilities:
  *  1. Receives a MobileHomepageSection config row + the full realGames/realCategories arrays
  *  2. Resolves which games go in this section (applying game_sort + game_limit)
  *  3. Resolves the category info (accent, icon, href) from section_key
@@ -14,7 +19,6 @@
  * same useMergedCategoryBySlug pattern as the rest of the app.
  */
 
-import { useMemo } from "react";
 import { categories as staticCategories } from "@/lib/categories";
 import {
   getFeaturedGamesMerged,
@@ -153,24 +157,20 @@ const SYSTEM_ICONS: Record<string, IconName> = {
 
 export interface MobileTemplateRendererProps {
   section: MobileHomepageSection;
+  /** First section on the page — its main image is the likely LCP. */
+  priority?: boolean;
   realGames: Game[];
   realCategories: Category[];
 }
 
 export function MobileTemplateRenderer({
   section,
+  priority = false,
   realGames,
   realCategories,
 }: MobileTemplateRendererProps) {
-  const games = useMemo(
-    () => resolveGames(section, realGames),
-    [section, realGames]
-  );
-
-  const category = useMemo(
-    () => resolveCategory(section.section_key, realCategories),
-    [section.section_key, realCategories]
-  );
+  const games = resolveGames(section, realGames);
+  const category = resolveCategory(section.section_key, realCategories);
 
   const viewAllHref = resolveHref(section.section_key);
   const icon: IconName = (category?.icon as IconName) ?? SYSTEM_ICONS[section.section_key] ?? "Gamepad2";
@@ -186,6 +186,7 @@ export function MobileTemplateRenderer({
     icon,
     showViewAll: section.show_view_all,
     category: category ?? null,
+    priority,
   };
 
   switch (section.template_id) {

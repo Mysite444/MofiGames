@@ -56,7 +56,7 @@ export function ContinuePlayingCard({ game }: { game: Game }) {
     >
       {imageSrc ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={imageSrc} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        <img src={imageSrc} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
       ) : (
         <GameThumbnail category={category!} variant={game.variant} className="absolute inset-0 h-full w-full" />
       )}

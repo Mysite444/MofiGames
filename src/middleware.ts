@@ -277,13 +277,18 @@ export async function middleware(request: NextRequest) {
     });
   }
 
-  const blocked = await timed("middleware:applyAccessControl", () => applyAccessControl(request));
+  // PERFORMANCE: access-rules and redirect lookups are independent Supabase
+  // reads. On a cold instance they used to run back-to-back (two full
+  // round-trips added to TTFB); start both at once and keep the original
+  // precedence (a block always wins over a redirect).
+  const [blocked, redirected] = await timed("middleware:accessControl+redirect", () =>
+    Promise.all([applyAccessControl(request), applyRedirect(request)])
+  );
   if (blocked) return blocked;
 
   const csrfRejection = checkSameOrigin(request);
   if (csrfRejection) return csrfRejection;
 
-  const redirected = await timed("middleware:applyRedirect", () => applyRedirect(request));
   if (redirected) return redirected;
 
   let response = NextResponse.next({ request });

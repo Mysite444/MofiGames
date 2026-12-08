@@ -20,7 +20,7 @@ export function SearchBox({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const { games: allGames, categories: allCategories } = useMergedGames();
+  const { games: allGames, categories: allCategories } = useMergedGames(open);
   const router = useRouter();
 
   function goToAllResults() {

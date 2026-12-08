@@ -20,8 +20,14 @@ import type { Game, Category } from "../types";
 let games: Game[] = [];
 let categories: Category[] = [];
 let mobilePinIds: string[] = [];
+// `ready`      — categories + mobile pins have loaded (tiny queries; needed
+//                by the nav, category chips and every card's category colours).
+// `gamesReady` — the full light games list has loaded (only needed by
+//                search, random-game, favourites, recently-played, profile).
 let ready = false;
+let gamesReady = false;
 let loadStarted = false;
+let gamesLoadStarted = false;
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -34,60 +40,54 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/** Base URL of the Vercel Blob store uploaded game builds live in — see
+ * NEXT_PUBLIC_BLOB_BASE_URL in .env.example. Only used to turn
+ * storage_path back into a playable URL (client counterpart of
+ * blobBaseUrl() in games-server.ts). */
+function gameFilesBaseUrl() {
+  return process.env.NEXT_PUBLIC_BLOB_BASE_URL!;
+}
+
+/**
+ * PERFORMANCE: this used to download EVERY published game (50+ columns each)
+ * on every first page view, in the browser, in parallel with the page's own
+ * images/JS — competing for bandwidth exactly while the LCP image was
+ * loading. The homepage itself is server-rendered with its games already, so
+ * the browser only needs the small categories + pins tables up front; the
+ * big games list is now fetched lazily (idle time, search focus, or the
+ * first click that actually needs it) via ensureGamesLoaded().
+ */
 function ensureLoaded() {
   if (loadStarted) return;
   loadStarted = true;
 
   const supabase = createClient();
-  // Base URL of the Vercel Blob store uploaded game builds live in — see
-  // NEXT_PUBLIC_BLOB_BASE_URL in .env.example. Only used to turn
-  // storage_path back into a playable URL, mirrors blobBaseUrl() in
-  // games-server.ts (this is the client-bundle counterpart).
-  const gameFilesBaseUrl = process.env.NEXT_PUBLIC_BLOB_BASE_URL!;
 
   Promise.all([
-    supabase
-      .from("games")
-      .select(GAME_LIST_COLUMNS)
-      .eq("is_published", true)
-      .eq("visibility", "public")
-      .order("created_at", { ascending: false }),
     supabase.from("categories").select("*"),
-    // Mobile menu pins are publicly readable (RLS policy) — same
-    // request batch so MobileDrawer sees the correct list on first render,
-    // no separate loading state needed.
+    // Mobile menu pins are publicly readable (RLS policy) — same request
+    // batch so MobileDrawer sees the correct list on first render, no
+    // separate loading state needed.
     supabase
       .from("mobile_menu_games")
       .select("game_id")
       .order("position", { ascending: true }),
-  ]).then(([gamesRes, categoriesRes, mobileRes]) => {
-    games = (gamesRes.data ?? []).map((row) => mapDbGameRow(row as unknown as DbGameRow, gameFilesBaseUrl));
+  ]).then(([categoriesRes, mobileRes]) => {
     categories = (categoriesRes.data ?? []).map((row) => mapDbCategoryRow(row as DbCategoryRow));
     mobilePinIds = (mobileRes.data ?? []).map((r) => r.game_id as string);
     ready = true;
     notify();
   }).catch((err) => {
-    // A genuine network failure (Supabase unreachable) rejects the whole
-    // Promise.all rather than resolving with a per-query `error` field —
-    // without this catch, that becomes an unhandled promise rejection and
-    // `ready` never flips to true, so every component using useRealGames
-    // (NavList, MobileDrawer, ...) would wait forever instead of settling
-    // into a clean "no real games available right now" state. The
-    // code-defined categories and static game data elsewhere on the page
-    // are unaffected either way — this module only ever holds the
-    // DB-backed extras layered on top of them.
-    console.error("[real-games-client] Failed to load real games/categories:", err);
+    // A genuine network failure rejects the whole Promise.all rather than
+    // resolving with a per-query `error` field — without this catch,
+    // `ready` never flips to true. See the retry note below.
+    console.error("[real-games-client] Failed to load categories:", err);
     ready = true;
     notify();
 
-    // Without this, a visitor who loads the page during a brief outage
-    // would be stuck with an empty games/categories list for the rest of
-    // their client-side session (loadStarted is a module-level flag, so
-    // plain client-side navigation between pages wouldn't naturally
-    // retry) even after Supabase recovers a few seconds later. Retrying
-    // once, after a short delay, covers that without hammering a
-    // genuinely-down backend — a component can always trigger a fresh
-    // attempt sooner by simply remounting/resubscribing before then.
+    // Retry once after a short delay so a visitor who loaded the page
+    // during a brief outage isn't stuck with an empty list for the rest
+    // of their client-side session.
     setTimeout(() => {
       loadStarted = false;
       if (listeners.size > 0) ensureLoaded();
@@ -95,10 +95,59 @@ function ensureLoaded() {
   });
 }
 
+let gamesPromise: Promise<Game[]> | null = null;
+
+/** Loads the full (light-column) games list once. Safe to call repeatedly;
+ * resolves with the cached list. Never rejects. */
+export function ensureGamesLoaded(): Promise<Game[]> {
+  if (gamesPromise) return gamesPromise;
+  gamesLoadStarted = true;
+
+  const supabase = createClient();
+  gamesPromise = Promise.resolve(
+    supabase
+      .from("games")
+      .select(GAME_LIST_COLUMNS)
+      .eq("is_published", true)
+      .eq("visibility", "public")
+      .order("created_at", { ascending: false })
+  )
+    .then((res) => {
+      games = (res.data ?? []).map((row) =>
+        mapDbGameRow(row as unknown as DbGameRow, gameFilesBaseUrl())
+      );
+      gamesReady = true;
+      notify();
+      return games;
+    })
+    .catch((err) => {
+      console.error("[real-games-client] Failed to load games:", err);
+      gamesReady = true;
+      gamesLoadStarted = false;
+      gamesPromise = null; // allow a later retry
+      notify();
+      return games;
+    });
+  return gamesPromise;
+}
+
+/** Warm the games list when the browser is idle, so search / random /
+ * favourites feel instant without ever blocking first paint or LCP. */
+export function warmGamesWhenIdle(timeoutMs = 5000) {
+  if (typeof window === "undefined" || gamesLoadStarted) return;
+  const run = () => void ensureGamesLoaded();
+  const ric = (window as unknown as {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+  }).requestIdleCallback;
+  if (ric) ric(run, { timeout: timeoutMs });
+  else setTimeout(run, 2500);
+}
+
 function getGamesSnapshot() { return games; }
 function getCategoriesSnapshot() { return categories; }
 function getMobilePinIdsSnapshot() { return mobilePinIds; }
 function getReadySnapshot() { return ready; }
+function getGamesReadySnapshot() { return gamesReady; }
 
 // Stable, module-level constants for the SSR/pre-hydration snapshot.
 // useSyncExternalStore compares getServerSnapshot's return value by
@@ -111,6 +160,7 @@ function getServerGamesSnapshot() { return EMPTY_GAMES; }
 function getServerCategoriesSnapshot() { return EMPTY_CATEGORIES; }
 function getServerMobilePinIdsSnapshot() { return EMPTY_PINS; }
 function getServerReadySnapshot() { return false; }
+function getServerGamesReadySnapshot() { return false; }
 
 /** Reactive access to real games / categories / mobile-menu pins —
  * re-renders the calling component once the initial fetch completes.
@@ -124,18 +174,27 @@ export function useRealGames(): {
   categories: Category[];
   mobilePinIds: string[];
   ready: boolean;
+  /** True once the (lazily loaded) full games list is available. */
+  gamesReady: boolean;
 } {
   const games = useSyncExternalStore(subscribe, getGamesSnapshot, getServerGamesSnapshot);
   const categories = useSyncExternalStore(subscribe, getCategoriesSnapshot, getServerCategoriesSnapshot);
   const pins = useSyncExternalStore(subscribe, getMobilePinIdsSnapshot, getServerMobilePinIdsSnapshot);
   const readyState = useSyncExternalStore(subscribe, getReadySnapshot, getServerReadySnapshot);
-  return { games, categories, mobilePinIds: pins, ready: readyState };
+  const gamesReadyState = useSyncExternalStore(subscribe, getGamesReadySnapshot, getServerGamesReadySnapshot);
+  return { games, categories, mobilePinIds: pins, ready: readyState, gamesReady: gamesReadyState };
+}
+
+/** Kicks off the small categories/pins load only (no games list). */
+export function getRealGamesSnapshotLite(): void {
+  ensureLoaded();
 }
 
 /** Non-reactive snapshot — for one-off reads (e.g. inside an event
  * handler) where subscribing to updates isn't needed. */
 export function getRealGamesSnapshot(): Game[] {
   ensureLoaded();
+  void ensureGamesLoaded();
   return games;
 }
 

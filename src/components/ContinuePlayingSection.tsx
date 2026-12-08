@@ -17,7 +17,9 @@ const MOBILE_LIMIT = 8;
 
 function useRecentlyPlayedGames(limit: number): Game[] {
   const slugs = useRecentlyPlayedSlugs();
-  const { games: allGames } = useMergedGames();
+  // Only pull the (lazy) full games list when this visitor actually has
+  // recently-played slugs to resolve — first-time visitors skip it entirely.
+  const { games: allGames } = useMergedGames(slugs.length > 0);
   const bySlug = new Map(allGames.map((g) => [g.slug, g]));
   return slugs
     .slice(0, limit)

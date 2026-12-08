@@ -94,6 +94,8 @@ export function OriginalsGameCard({ game }: { game: Game }) {
           <img
             src={imageSrc}
             alt=""
+            loading="lazy"
+            decoding="async"
             className="absolute inset-0 h-full w-full object-cover"
           />
         ) : (

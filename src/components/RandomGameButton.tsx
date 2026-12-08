@@ -2,13 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { Shuffle } from "lucide-react";
-import { getRealGamesSnapshot } from "@/lib/supabase/real-games-client";
+import { ensureGamesLoaded } from "@/lib/supabase/real-games-client";
 
 export function RandomGameButton() {
   const router = useRouter();
 
-  function goToRandomGame() {
-    const pool = getRealGamesSnapshot();
+  async function goToRandomGame() {
+    // Games list is lazy-loaded now; this resolves instantly if it's
+    // already been warmed on idle.
+    const pool = await ensureGamesLoaded();
     const game = pool[Math.floor(Math.random() * pool.length)];
     if (game) router.push(`/${game.slug}`);
   }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useRealGames } from "./supabase/real-games-client";
+import { useEffect } from "react";
+import { useRealGames, ensureGamesLoaded } from "./supabase/real-games-client";
 import type { Game, Category } from "./types";
 
 // Client components (search, random game button, favorites/recently-played
@@ -10,12 +11,21 @@ import type { Game, Category } from "./types";
 // list is real site structure, not placeholder data, and is always
 // available even before any DB category rows exist.
 
-export function useMergedGames(): { games: Game[]; categories: Category[]; ready: boolean } {
-  const { games: realGames, categories: realCategories, ready } = useRealGames();
-  return { games: realGames, categories: realCategories, ready };
+/** `enabled=false` skips triggering the (lazy) full games download — used
+ * by widgets that only need it once the visitor has interacted/has data. */
+export function useMergedGames(enabled = true): { games: Game[]; categories: Category[]; ready: boolean } {
+  const { games: realGames, categories: realCategories, ready, gamesReady } = useRealGames();
+  useEffect(() => {
+    if (enabled) void ensureGamesLoaded();
+  }, [enabled]);
+  // `ready` for list consumers means "the games list itself is loaded".
+  return { games: realGames, categories: realCategories, ready: ready && gamesReady };
 }
 
 export function useGamesByCategory(categorySlug: string): Game[] {
   const { games: realGames } = useRealGames();
+  useEffect(() => {
+    void ensureGamesLoaded();
+  }, []);
   return realGames.filter((g) => g.categorySlug === categorySlug);
 }

@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect } from "react";
-import { getRealGamesSnapshot } from "@/lib/supabase/real-games-client";
+import { getRealGamesSnapshotLite, warmGamesWhenIdle } from "@/lib/supabase/real-games-client";
 
-/** Renders nothing. Just warms the real-games cache on mount so it's
- * already loading (or loaded) before any component further down the tree
- * needs it. Safe to call repeatedly — the cache only fetches once. */
+/** Renders nothing. Starts the small categories/pins fetch immediately and
+ * defers the large games-list fetch to browser idle time, so neither
+ * competes with the LCP image or hydration. Safe to call repeatedly — the
+ * caches only fetch once. */
 export function RealGamesSync() {
   useEffect(() => {
-    getRealGamesSnapshot();
+    getRealGamesSnapshotLite();
+    warmGamesWhenIdle();
   }, []);
 
   return null;

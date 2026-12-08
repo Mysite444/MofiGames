@@ -37,10 +37,11 @@ export async function MobileHome({
       <ContinuePlayingMobile />
 
       {/* ── CMS-driven sections ── */}
-      {sections.map((section) => (
+      {sections.map((section, index) => (
         <MobileTemplateRenderer
           key={section.id}
           section={section}
+          priority={index === 0}
           realGames={realGames}
           realCategories={realCategories}
         />

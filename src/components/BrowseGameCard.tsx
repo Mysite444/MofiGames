@@ -64,7 +64,7 @@ export function BrowseGameCard({ game, category }: { game: Game; category: Categ
       <div className="tile-shine relative aspect-video w-full overflow-hidden rounded-thumb ring-1 ring-white/10 transition-all duration-300 ease-tile group-hover:scale-[1.22] group-hover:ring-2 group-hover:ring-[var(--color-cta-blue)] group-hover:shadow-[0_0_22px_2px_rgba(var(--color-cta-blue-rgb),0.55),0_18px_38px_rgba(0,0,0,0.6)] group-focus-visible:scale-[1.22] group-focus-visible:ring-2 group-focus-visible:ring-[var(--color-cta-blue)] group-focus-visible:shadow-[0_0_22px_2px_rgba(var(--color-cta-blue-rgb),0.55),0_18px_38px_rgba(0,0,0,0.6)] group-active:scale-[0.97] group-active:duration-150 group-active:ease-out">
         {imageSrc ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={imageSrc} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <img src={imageSrc} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
         ) : (
           <GameThumbnail category={category!} variant={game.variant} className="absolute inset-0 h-full w-full" />
         )}

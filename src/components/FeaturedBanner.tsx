@@ -21,6 +21,7 @@ export function FeaturedBanner({
   game,
   category: categoryOverride,
   hideWatermark = false,
+  priority = false,
 }: {
   game: Game;
   category?: Category;
@@ -28,6 +29,12 @@ export function FeaturedBanner({
    *  page's Top Picks banner. Defaults to false so MobileHome's banner is
    *  unaffected. */
   hideWatermark?: boolean;
+  /** Mark as the page's LCP image: fetchPriority=high. Deliberately stays
+   *  loading="lazy": the homepage renders a desktop AND a mobile tree and
+   *  hides one with display:none — a lazy image inside a hidden tree is
+   *  never fetched, an eager one always is (that doubled the page weight on
+   *  phones). Only set on the first banner that is visible above the fold. */
+  priority?: boolean;
 }) {
   // useMergedCategoryBySlug prefers the live DB row so admin edits to the
   // category's name, icon, or gradient are reflected immediately.
@@ -73,6 +80,9 @@ export function FeaturedBanner({
         <img
           src={landscapeSrc}
           alt=""
+          loading="lazy"
+          fetchPriority={priority ? "high" : "auto"}
+          decoding="async"
           className="absolute inset-0 h-full w-full object-cover"
         />
       ) : (
@@ -145,6 +155,8 @@ export function FeaturedBanner({
           <img
             src={iconSrc}
             alt=""
+            loading="lazy"
+            decoding="async"
             className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-white/20"
           />
         ) : (

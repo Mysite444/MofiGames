@@ -30,7 +30,7 @@ const TAG_STYLES: Record<string, string> = {
  * CrazyGames — the preview is just a teaser; the actual game loads on the
  * game page). Only uses the first game in the array.
  */
-function HeroGameCard({ game }: { game: Game }) {
+function HeroGameCard({ game, priority = false }: { game: Game; priority?: boolean }) {
   const category = useMergedCategoryBySlug(game.categorySlug);
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -96,6 +96,8 @@ function HeroGameCard({ game }: { game: Game }) {
               videoReady && hasVideo ? "opacity-0" : "opacity-100"
             }`}
             loading="lazy"
+            decoding="async"
+            fetchPriority={priority ? "high" : "auto"}
           />
         )}
 
@@ -163,6 +165,7 @@ export function MobileTemplate1Hero({
   viewAllHref,
   accent = "#ffffff",
   showViewAll = true,
+  priority = false,
 }: MobileTemplateSectionProps) {
   const game = games[0];
   if (!game) return null;
@@ -187,7 +190,7 @@ export function MobileTemplate1Hero({
 
       {/* Hero card */}
       <div className="px-4">
-        <HeroGameCard game={game} />
+        <HeroGameCard game={game} priority={priority} />
       </div>
     </section>
   );

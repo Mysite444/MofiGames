@@ -77,6 +77,8 @@ function MiniTile({ game }: { game: Game }) {
         <img
           src={imageSrc}
           alt=""
+          loading="lazy"
+          decoding="async"
           className="absolute inset-0 h-full w-full object-cover"
         />
       ) : (
@@ -135,7 +137,7 @@ function MiniTile({ game }: { game: Game }) {
   );
 }
 
-function PickUnit({ banner, grid }: { banner: Game; grid: Game[] }) {
+function PickUnit({ banner, grid, priority = false }: { banner: Game; grid: Game[]; priority?: boolean }) {
   return (
     // gap-1 (4px) — tighter than the grid's own internal gap-2 and the
     // gap between units in the scroller below (also tightened to gap-1),
@@ -153,7 +155,7 @@ function PickUnit({ banner, grid }: { banner: Game; grid: Game[] }) {
           (merely later-in-DOM, non-hovered) mini-tiles next to it — same
           fix as the grid cells below, just applied in the other direction. */}
       <div className="relative z-0 aspect-[16/9] h-full shrink-0 hover:z-40 focus-within:z-40">
-        <FeaturedBanner game={banner} hideWatermark />
+        <FeaturedBanner game={banner} hideWatermark priority={priority} />
       </div>
       {/* Each cell gets its own hover:z-40 so the scaled tile always
           renders above the FeaturedBanner and its neighbouring cells —
@@ -242,7 +244,7 @@ export function TopPicksRow({
           className="snap-rail scrollbar-hide flex gap-1 overflow-x-auto pl-4 pr-10 pt-4 pb-6 scroll-pl-4 md:pl-4 md:pr-12 md:scroll-pl-4"
         >
           {banners.map((banner, i) => (
-            <PickUnit key={banner.id} banner={banner} grid={grids[i] ?? []} />
+            <PickUnit key={banner.id} banner={banner} grid={grids[i] ?? []} priority={i === 0} />
           ))}
         </div>
 

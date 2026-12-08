@@ -18,4 +18,7 @@ export interface MobileTemplateSectionProps {
   showViewAll?: boolean;
   /** Full category object for colour/icon fallbacks. */
   category?: Category | null;
+  /** True for the first section on the page: its lead image gets
+   *  fetchPriority="high" (LCP). */
+  priority?: boolean;
 }
