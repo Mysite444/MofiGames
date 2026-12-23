@@ -26,6 +26,7 @@ let mobilePinIds: string[] = [];
 //                search, random-game, favourites, recently-played, profile).
 let ready = false;
 let gamesReady = false;
+let gamesError = false;
 let loadStarted = false;
 let gamesLoadStarted = false;
 const listeners = new Set<() => void>();
@@ -102,6 +103,11 @@ let gamesPromise: Promise<Game[]> | null = null;
 export function ensureGamesLoaded(): Promise<Game[]> {
   if (gamesPromise) return gamesPromise;
   gamesLoadStarted = true;
+  if (gamesError) {
+    gamesError = false;
+    gamesReady = false;
+    notify();
+  }
 
   const supabase = createClient();
   gamesPromise = Promise.resolve(
@@ -113,6 +119,8 @@ export function ensureGamesLoaded(): Promise<Game[]> {
       .order("created_at", { ascending: false })
   )
     .then((res) => {
+      // Supabase reports query errors here instead of rejecting.
+      if (res.error) throw res.error;
       games = (res.data ?? []).map((row) =>
         mapDbGameRow(row as unknown as DbGameRow, gameFilesBaseUrl())
       );
@@ -123,6 +131,7 @@ export function ensureGamesLoaded(): Promise<Game[]> {
     .catch((err) => {
       console.error("[real-games-client] Failed to load games:", err);
       gamesReady = true;
+      gamesError = true;
       gamesLoadStarted = false;
       gamesPromise = null; // allow a later retry
       notify();
@@ -148,6 +157,7 @@ function getCategoriesSnapshot() { return categories; }
 function getMobilePinIdsSnapshot() { return mobilePinIds; }
 function getReadySnapshot() { return ready; }
 function getGamesReadySnapshot() { return gamesReady; }
+function getGamesErrorSnapshot() { return gamesError; }
 
 // Stable, module-level constants for the SSR/pre-hydration snapshot.
 // useSyncExternalStore compares getServerSnapshot's return value by
@@ -176,13 +186,16 @@ export function useRealGames(): {
   ready: boolean;
   /** True once the (lazily loaded) full games list is available. */
   gamesReady: boolean;
+  /** True if the last games list request failed. */
+  gamesError: boolean;
 } {
   const games = useSyncExternalStore(subscribe, getGamesSnapshot, getServerGamesSnapshot);
   const categories = useSyncExternalStore(subscribe, getCategoriesSnapshot, getServerCategoriesSnapshot);
   const pins = useSyncExternalStore(subscribe, getMobilePinIdsSnapshot, getServerMobilePinIdsSnapshot);
   const readyState = useSyncExternalStore(subscribe, getReadySnapshot, getServerReadySnapshot);
   const gamesReadyState = useSyncExternalStore(subscribe, getGamesReadySnapshot, getServerGamesReadySnapshot);
-  return { games, categories, mobilePinIds: pins, ready: readyState, gamesReady: gamesReadyState };
+  const gamesErrorState = useSyncExternalStore(subscribe, getGamesErrorSnapshot, getServerGamesReadySnapshot);
+  return { games, categories, mobilePinIds: pins, ready: readyState, gamesReady: gamesReadyState, gamesError: gamesErrorState };
 }
 
 /** Kicks off the small categories/pins load only (no games list). */

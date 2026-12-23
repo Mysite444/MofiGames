@@ -13,13 +13,13 @@ import type { Game, Category } from "./types";
 
 /** `enabled=false` skips triggering the (lazy) full games download — used
  * by widgets that only need it once the visitor has interacted/has data. */
-export function useMergedGames(enabled = true): { games: Game[]; categories: Category[]; ready: boolean } {
-  const { games: realGames, categories: realCategories, ready, gamesReady } = useRealGames();
+export function useMergedGames(enabled = true): { games: Game[]; categories: Category[]; ready: boolean; error: boolean } {
+  const { games: realGames, categories: realCategories, ready, gamesReady, gamesError } = useRealGames();
   useEffect(() => {
     if (enabled) void ensureGamesLoaded();
   }, [enabled]);
   // `ready` for list consumers means "the games list itself is loaded".
-  return { games: realGames, categories: realCategories, ready: ready && gamesReady };
+  return { games: realGames, categories: realCategories, ready: ready && gamesReady, error: gamesError };
 }
 
 export function useGamesByCategory(categorySlug: string): Game[] {

@@ -144,6 +144,7 @@ function resolvePlayUrl(row: DbGameRow, gameFilesBaseUrl: string): string | unde
 // published game before the menu/search could finish — many MB on mobile data,
 // which is what made the site slow to show up on phones. Missing columns are
 // safe: mapDbGameRow() applies a default (`?? ""`, `?? null`…) for each.
+// Only list columns that exist on `games`: one unknown name fails the whole query.
 export const GAME_LIST_COLUMNS = [
   "id", "slug", "title", "category_slug", "description",
   "thumbnail_url", "cover_image_url", "landscape_cover_url", "square_cover_url", "portrait_cover_url",
@@ -153,7 +154,6 @@ export const GAME_LIST_COLUMNS = [
   "tag", "rating", "rating_count", "plays", "favorite_count", "multiplayer",
   "mobile_support", "fullscreen_enabled", "save_progress_enabled",
   "width", "height", "orientation", "visibility",
-  "show_on_homepage", "homepage_position", "homepage_label",
   "created_at", "updated_at",
   "is_featured", "featured_order", "is_trending", "is_recommended",
   "is_editors_pick", "editors_pick_order", "is_sponsored", "sponsored_order", "sponsor_label",

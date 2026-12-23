@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search, X, ArrowRight } from "lucide-react";
 import { useMergedGames } from "@/lib/games-merged";
+import { ensureGamesLoaded } from "@/lib/supabase/real-games-client";
 import { searchGamesByTitle } from "@/lib/game-filters";
 import { GameThumbnail } from "./GameThumbnail";
 
@@ -20,7 +21,7 @@ export function SearchBox({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const { games: allGames, categories: allCategories } = useMergedGames(open);
+  const { games: allGames, categories: allCategories, ready, error } = useMergedGames(open);
   const router = useRouter();
 
   function goToAllResults() {
@@ -106,7 +107,7 @@ export function SearchBox({
   // we log the settled query, not every keystroke. Fails soft — a dropped
   // log entry never affects the actual search experience.
   useEffect(() => {
-    if (trimmed.length < 2) return;
+    if (trimmed.length < 2 || !ready || error) return;
     const timeout = setTimeout(() => {
       fetch("/api/analytics/search", {
         method: "POST",
@@ -116,7 +117,7 @@ export function SearchBox({
     }, 700);
     return () => clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trimmed]);
+  }, [trimmed, ready, error]);
 
 
   return (
@@ -130,7 +131,10 @@ export function SearchBox({
             setQuery(e.target.value);
             setOpen(true);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setOpen(true);
+            if (error) void ensureGamesLoaded();
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") goToAllResults();
           }}
@@ -151,12 +155,15 @@ export function SearchBox({
 
       {open && trimmed.length > 0 && (
         <div className="glass-opaque absolute left-0 right-0 top-[calc(100%+8px)] z-50 max-h-[70vh] overflow-y-auto rounded-xl">
-          {results.length === 0 ? (
+          {!ready ? (
+            <p className="px-4 py-3 text-sm text-text-faint">Loading games…</p>
+          ) : error ? (
+            <p className="px-4 py-3 text-sm text-text-faint">Couldn&rsquo;t load games. Click the search box again to retry.</p>
+          ) : results.length === 0 ? (
             <p className="px-4 py-3 text-sm text-text-faint">No games found for &ldquo;{query}&rdquo;</p>
           ) : (
             results.map((g) => {
               const category = allCategories.find((c) => c.slug === g.categorySlug);
-              if (!g.thumbnailUrl && !category) return null;
               return (
                 <Link
                   key={g.id}
@@ -171,12 +178,14 @@ export function SearchBox({
                   {g.thumbnailUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={g.thumbnailUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" />
-                  ) : (
+                  ) : category ? (
                     <GameThumbnail
-                      category={category!}
+                      category={category}
                       variant={g.variant}
                       className="h-10 w-10 shrink-0 rounded-lg"
                     />
+                  ) : (
+                    <div className="h-10 w-10 shrink-0 rounded-lg bg-white/10" />
                   )}
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-text">{g.title}</p>

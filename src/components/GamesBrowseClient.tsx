@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
   Search, X, LayoutGrid, Tag, Monitor, Users, RotateCcw, SearchX, Gamepad2, SlidersHorizontal,
@@ -36,7 +36,7 @@ export function GamesBrowseClient() {
   const router = useRouter();
   const pathname = usePathname();
 
-  const { games: allGames, categories: allCategories } = useMergedGames();
+  const { games: allGames, categories: allCategories, ready, error } = useMergedGames();
 
   const [filters, setFilters] = useState<GameFilters>(DEFAULT_FILTERS);
   const [hydrated, setHydrated] = useState(false);
@@ -68,6 +68,16 @@ export function GamesBrowseClient() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ── Follow URL changes made elsewhere (e.g. searching from the header while
+  // already on /games). Our own writes are recorded in writtenQs and skipped.
+  const urlQs = searchParamsRaw.toString();
+  const writtenQs = useRef(urlQs);
+  useEffect(() => {
+    if (urlQs === writtenQs.current) return;
+    writtenQs.current = urlQs;
+    setFilters(filtersFromSearchParams(new URLSearchParams(urlQs)));
+  }, [urlQs]);
+
   // ── Keep the URL + localStorage in sync with the live filter state,
   // debounced so fast typing/toggling doesn't flood browser history or
   // write to storage on every keystroke.
@@ -75,6 +85,7 @@ export function GamesBrowseClient() {
     if (!hydrated) return;
     const timeout = window.setTimeout(() => {
       const qs = filtersToSearchParams(filters).toString();
+      writtenQs.current = qs;
       router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
       writeStoredFilters(filters);
     }, 300);
@@ -86,7 +97,7 @@ export function GamesBrowseClient() {
   // Analytics regardless of which search box someone used.
   useEffect(() => {
     const q = filters.q.trim();
-    if (q.length < 2) return;
+    if (q.length < 2 || !ready || error) return;
     const timeout = window.setTimeout(() => {
       fetch("/api/analytics/search", {
         method: "POST",
@@ -97,7 +108,7 @@ export function GamesBrowseClient() {
     }, 700);
     return () => window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters.q]);
+  }, [filters.q, ready, error]);
 
   const filtered = useMemo(() => filterGames(allGames, filters), [allGames, filters]);
   const sorted = useMemo(() => sortGames(filtered, filters.sort), [filtered, filters.sort]);
@@ -143,7 +154,11 @@ export function GamesBrowseClient() {
     </p>
   );
 
-  const NoResults = (
+  const NoResults = !ready || error ? (
+    <div role="status" className="glass rounded-2xl px-6 py-14 text-center text-sm text-text-muted">
+      {error ? "Couldn’t load games. Please refresh the page." : "Loading games…"}
+    </div>
+  ) : (
     <div className="glass flex flex-col items-center gap-3 rounded-2xl px-6 py-14 text-center">
       <SearchX size={34} className="text-text-faint" />
       <p className="font-display text-lg font-bold text-white">No games found</p>

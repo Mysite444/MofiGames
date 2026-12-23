@@ -147,7 +147,7 @@ export const DEFAULT_FILTERS: GameFilters = {
 export function filterGames(games: Game[], filters: GameFilters): Game[] {
   const q = filters.q.trim().toLowerCase();
   return games.filter((g) => {
-    if (q && !matchesTitlePrefix(g.title, q)) return false;
+    if (q && !matchesTitle(g.title, q)) return false;
     if (filters.categories.length > 0 && !filters.categories.includes(g.categorySlug)) return false;
     if (filters.tags.length > 0 && (!g.tag || !filters.tags.includes(g.tag))) return false;
     if (filters.platforms.length > 0) {
@@ -160,26 +160,30 @@ export function filterGames(games: Game[], filters: GameFilters): Game[] {
 }
 
 // ---------------------------------------------------------------------------
-// Title search — strict prefix match
+// Title search — matches the start of any word
 // ---------------------------------------------------------------------------
-// Deliberately "starts with", not "contains": typing "m" should surface
-// titles beginning with M, typing "me" should narrow that down to titles
-// beginning with "Me", and so on as more letters are added — a game that
-// merely *contains* the query somewhere in the middle (e.g. "Online" for
-// "ne") is excluded outright rather than shown lower down. Case-insensitive;
-// callers should already have trimmed `query`.
-export function matchesTitlePrefix(title: string, query: string): boolean {
-  return title.toLowerCase().startsWith(query.toLowerCase());
+// "race" finds "Race Master" and "Car Race", but not "Embrace". Spaces and
+// punctuation are optional, so "subwaysurf" finds "Subway Surfers". Titles
+// that start with the query rank above matches on a later word.
+function titleMatchRank(title: string, query: string): number {
+  const squash = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const q = squash(query);
+  if (!q) return -1;
+  const words = title.split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+  return words.findIndex((_, i) => squash(words.slice(i).join(" ")).startsWith(q));
 }
 
-/** Prefix-filter + sort by popularity — every match already satisfies the
- * same "starts with" condition, so play count is purely a tiebreaker among
- * otherwise-equal matches (e.g. "Merge Blocks" before "Metro Rush" if the
- * former is more played), not a relevance signal. */
+export function matchesTitle(title: string, query: string): boolean {
+  return titleMatchRank(title, query) >= 0;
+}
+
+/** Title-start matches first, then later-word matches; each by popularity. */
 export function searchGamesByTitle<T extends { title: string; plays: number }>(items: T[], query: string): T[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  return items.filter((item) => matchesTitlePrefix(item.title, q)).sort((a, b) => b.plays - a.plays);
+  return items
+    .map((item) => ({ item, rank: titleMatchRank(item.title, query) }))
+    .filter((m) => m.rank >= 0)
+    .sort((a, b) => Math.min(a.rank, 1) - Math.min(b.rank, 1) || b.item.plays - a.item.plays)
+    .map((m) => m.item);
 }
 
 // ---------------------------------------------------------------------------
