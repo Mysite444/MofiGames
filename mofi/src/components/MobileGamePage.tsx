@@ -86,6 +86,19 @@ export function MobileGamePage({
   const [heroVideoError, setHeroVideoError] = useState(false);
   const hasHeroVideo = Boolean(game.previewVideoUrl?.trim()) && !heroVideoError;
 
+  // The preview clip is decoration: fetch it only after the page has loaded so
+  // it doesn't compete with the cover image and scripts.
+  const [pageLoaded, setPageLoaded] = useState(false);
+  useEffect(() => {
+    const done = () => setPageLoaded(true);
+    if (document.readyState === "complete") {
+      const id = window.setTimeout(done, 0);
+      return () => window.clearTimeout(id);
+    }
+    window.addEventListener("load", done, { once: true });
+    return () => window.removeEventListener("load", done);
+  }, []);
+
   // Real playtime tracking — see lib/game-library.ts. Streams actual
   // elapsed seconds to the signed-in account while the overlay is
   // actually on-screen (`active`) — paused while minimized, resumed on
@@ -254,6 +267,7 @@ export function MobileGamePage({
           <img
             src={heroCoverUrl}
             alt=""
+            fetchPriority="high"
             className="absolute inset-0 h-full w-full object-cover"
           />
         )}
@@ -268,7 +282,7 @@ export function MobileGamePage({
             anyway, and a looping video would keep downloading/decoding and
             fight the game's own load for bandwidth, CPU and memory — the
             main reason starting a game felt slow. */}
-        {hasHeroVideo && !started && (
+        {hasHeroVideo && pageLoaded && !started && (
           <HoverPreviewVideo
             src={game.previewVideoUrl!}
             active
@@ -294,6 +308,7 @@ export function MobileGamePage({
                 <img
                   src={heroCoverUrl}
                   alt=""
+                  fetchPriority="high"
                   className="aspect-video w-full object-cover"
                 />
               ) : (

@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import type { CookieOptions } from "@supabase/ssr";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import {
   computeCacheDecision,
   matchesAnyPathPattern,
@@ -106,10 +106,36 @@ function setDnsPrefetchCache(e: TtlEntry<boolean>) { _mw.dnsPrefetch = e; }
 function getSecurityPolicyCache() { return _mw.securityPolicy; }
 function setSecurityPolicyCache(e: TtlEntry<SecurityCachePolicy>) { _mw.securityPolicy = e; }
 
-function cached<T>(entry: TtlEntry<T> | null): T | undefined {
-  if (!entry || Date.now() >= entry.expiresAt) return undefined;
-  return entry.value;
+// Stale-while-revalidate: once a value has been loaded, an expired entry is
+// served immediately and refreshed in the background, so a visitor only waits
+// on Supabase when this instance has nothing usable yet.
+const inFlight = new Map<string, Promise<unknown>>();
+
+function swr<T>(
+  key: string,
+  entry: TtlEntry<T> | null,
+  load: () => Promise<T>,
+  event: NextFetchEvent,
+  maxStaleMs = Infinity
+): Promise<T> {
+  const now = Date.now();
+  if (entry && now < entry.expiresAt) return Promise.resolve(entry.value);
+
+  let pending = inFlight.get(key) as Promise<T> | undefined;
+  if (!pending) {
+    pending = load().finally(() => inFlight.delete(key));
+    inFlight.set(key, pending);
+  }
+  if (entry && now - entry.expiresAt < maxStaleMs) {
+    // A failed refresh keeps the previous value; the next request retries.
+    event.waitUntil(pending.catch(() => {}));
+    return Promise.resolve(entry.value);
+  }
+  return pending;
 }
+
+// Access rules are security settings, so don't trust a very old copy.
+const ACCESS_RULES_MAX_STALE_MS = 3_600_000;
 
 /**
  * API route prefixes that must never be reachable from a foreign origin.
@@ -257,7 +283,7 @@ function isJunkPath(pathname: string): boolean {
  * Each of these can short-circuit the request before it ever reaches a
  * page or route handler.
  */
-export async function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest, event: NextFetchEvent) {
   const __middlewareStart = process.env.PERF_DEBUG_TTFB === "1" ? performance.now() : 0;
   // CORS — must run first, before auth or session work, so a cross-origin
   // request to a private route is rejected without performing any DB
@@ -281,8 +307,13 @@ export async function middleware(request: NextRequest) {
   // reads. On a cold instance they used to run back-to-back (two full
   // round-trips added to TTFB); start both at once and keep the original
   // precedence (a block always wins over a redirect).
+  const path = request.nextUrl.pathname;
+  if (!path.startsWith("/api/") && !path.startsWith("/_next")) {
+    event.waitUntil(Promise.allSettled([getDnsPrefetch(event), getSecurityPolicy(event)]));
+  }
+
   const [blocked, redirected] = await timed("middleware:accessControl+redirect", () =>
-    Promise.all([applyAccessControl(request), applyRedirect(request)])
+    Promise.all([applyAccessControl(request, event), applyRedirect(request, event)])
   );
   if (blocked) return blocked;
 
@@ -369,8 +400,8 @@ export async function middleware(request: NextRequest) {
   // caches above) but meaningful on cache-cold paths where each may hit
   // Supabase (~50-150ms each).
   await Promise.all([
-    timed("middleware:applyDnsPrefetchControlHeader", () => applyDnsPrefetchControlHeader(request, response)),
-    timed("middleware:applySecurityCacheHeaders", () => applySecurityCacheHeaders(request, response)),
+    timed("middleware:applyDnsPrefetchControlHeader", () => applyDnsPrefetchControlHeader(request, response, event)),
+    timed("middleware:applySecurityCacheHeaders", () => applySecurityCacheHeaders(request, response, event)),
   ]);
 
   if (process.env.PERF_DEBUG_TTFB === "1") {
@@ -392,33 +423,60 @@ export async function middleware(request: NextRequest) {
  * fails open (defaults to "on", the browser's own default) on any
  * error, same as applyAccessControl/applyRedirect above.
  */
-async function applyDnsPrefetchControlHeader(request: NextRequest, response: NextResponse): Promise<void> {
+async function applyDnsPrefetchControlHeader(
+  request: NextRequest,
+  response: NextResponse,
+  event: NextFetchEvent
+): Promise<void> {
   if (request.nextUrl.pathname.startsWith("/api/") || request.nextUrl.pathname.startsWith("/_next")) return;
 
   try {
-    const cachedValue = cached(getDnsPrefetchCache());
-    if (cachedValue !== undefined) {
-      response.headers.set("X-DNS-Prefetch-Control", cachedValue ? "on" : "off");
-      return;
-    }
-
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!supabaseUrl || !supabaseAnonKey) return;
-
-    const res = await fetch(
-      `${supabaseUrl}/rest/v1/dns_prefetch_settings?id=eq.true&select=dns_prefetch_control_enabled`,
-      { headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` }, cache: "no-store" }
-    );
-    if (!res.ok) return;
-
-    const rows = (await res.json()) as { dns_prefetch_control_enabled: boolean }[];
-    const enabled = rows[0]?.dns_prefetch_control_enabled ?? true;
-    setDnsPrefetchCache({ value: enabled, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS });
+    const enabled = await getDnsPrefetch(event);
     response.headers.set("X-DNS-Prefetch-Control", enabled ? "on" : "off");
   } catch {
     // Fail open — a broken lookup should never block the response.
   }
+}
+
+function getDnsPrefetch(event: NextFetchEvent): Promise<boolean> {
+  return swr("dnsPrefetch", getDnsPrefetchCache(), async () => {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!url || !key) return true;
+
+    const res = await fetch(
+      `${url}/rest/v1/dns_prefetch_settings?id=eq.true&select=dns_prefetch_control_enabled`,
+      {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        cache: "no-store",
+        signal: AbortSignal.timeout(MIDDLEWARE_SUPABASE_TIMEOUT_MS),
+      }
+    );
+    if (!res.ok) throw new Error(`dns_prefetch_settings fetch failed: ${res.status}`);
+
+    const rows = (await res.json()) as { dns_prefetch_control_enabled: boolean }[];
+    const value = rows[0]?.dns_prefetch_control_enabled ?? true;
+    setDnsPrefetchCache({ value, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS });
+    return value;
+  }, event);
+}
+
+function getSecurityPolicy(event: NextFetchEvent): Promise<SecurityCachePolicy> {
+  return swr("securityPolicy", getSecurityPolicyCache(), async () => {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+    const res = await fetch(`${url}/rest/v1/rpc/get_security_cache_policy`, {
+      method: "POST",
+      headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: "{}",
+      cache: "no-store",
+      signal: AbortSignal.timeout(MIDDLEWARE_SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`get_security_cache_policy failed: ${res.status}`);
+    const value = normalizeSecurityCachePolicy(await res.json());
+    setSecurityPolicyCache({ value, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS });
+    return value;
+  }, event);
 }
 
 /**
@@ -452,7 +510,11 @@ async function applyDnsPrefetchControlHeader(request: NextRequest, response: Nex
  * responses are governed by the separate API Cache admin page instead.
  * Fails open (no headers touched) on any error.
  */
-async function applySecurityCacheHeaders(request: NextRequest, response: NextResponse): Promise<void> {
+async function applySecurityCacheHeaders(
+  request: NextRequest,
+  response: NextResponse,
+  event: NextFetchEvent
+): Promise<void> {
   const pathname = request.nextUrl.pathname;
   if (pathname.startsWith("/api/") || pathname.startsWith("/_next")) return;
 
@@ -461,22 +523,7 @@ async function applySecurityCacheHeaders(request: NextRequest, response: NextRes
     const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!supabaseUrl || !supabaseAnonKey) return;
 
-    let policy = cached(getSecurityPolicyCache());
-    if (policy === undefined) {
-      const policyRes = await fetch(`${supabaseUrl}/rest/v1/rpc/get_security_cache_policy`, {
-        method: "POST",
-        headers: {
-          apikey: supabaseAnonKey,
-          Authorization: `Bearer ${supabaseAnonKey}`,
-          "Content-Type": "application/json",
-        },
-        body: "{}",
-        cache: "no-store",
-      });
-      if (!policyRes.ok) return;
-      policy = normalizeSecurityCachePolicy(await policyRes.json());
-      setSecurityPolicyCache({ value: policy, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS });
-    }
+    const policy = await getSecurityPolicy(event);
 
     const decision = computeCacheDecision({
       policy,
@@ -606,13 +653,15 @@ async function verifySignedRequest(
  * for SETTINGS_CACHE_TTL_MS — see the cache block near the top of this
  * file. Table is small (admin-managed rule list), so caching the whole
  * thing and evaluating locally is cheap and safe. */
-async function getAccessRules(supabaseUrl: string, supabaseAnonKey: string): Promise<AccessRuleRow[]> {
-  const hit = cached(getAccessRulesCache());
-  if (hit) return hit;
+function getAccessRules(supabaseUrl: string, supabaseAnonKey: string, event: NextFetchEvent) {
+  return swr("accessRules", getAccessRulesCache(), () => loadAccessRules(supabaseUrl, supabaseAnonKey), event, ACCESS_RULES_MAX_STALE_MS);
+}
 
+async function loadAccessRules(supabaseUrl: string, supabaseAnonKey: string): Promise<AccessRuleRow[]> {
   const res = await fetch(`${supabaseUrl}/rest/v1/access_rules?select=rule_type,mode,value`, {
     headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` },
     cache: "no-store",
+    signal: AbortSignal.timeout(MIDDLEWARE_SUPABASE_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`access_rules fetch failed: ${res.status}`);
 
@@ -652,7 +701,7 @@ function evaluateAccessRules(rules: AccessRuleRow[], ip: string | null, country:
  * evaluateAccessRules above. Fails open on any error: a broken check
  * should never take the whole site down.
  */
-async function applyAccessControl(request: NextRequest): Promise<NextResponse | null> {
+async function applyAccessControl(request: NextRequest, event: NextFetchEvent): Promise<NextResponse | null> {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -663,7 +712,7 @@ async function applyAccessControl(request: NextRequest): Promise<NextResponse | 
     const country = request.headers.get("x-vercel-ip-country");
     if (!ip && !country) return null;
 
-    const rules = await getAccessRules(supabaseUrl, supabaseAnonKey);
+    const rules = await getAccessRules(supabaseUrl, supabaseAnonKey, event);
     if (evaluateAccessRules(rules, ip, country) === "block") {
       return new NextResponse("Access denied.", { status: 403 });
     }
@@ -719,13 +768,14 @@ function checkSameOrigin(request: NextRequest): NextResponse | null {
  * matching by exact path locally is cheap and — since source_path has
  * always been an exact-match lookup, never a pattern — behaviourally
  * identical to the previous per-path query. */
-async function getActiveRedirects(supabaseUrl: string, supabaseAnonKey: string): Promise<Map<string, RedirectRow>> {
-  const hit = cached(getRedirectsCache());
-  if (hit) return hit;
+function getActiveRedirects(supabaseUrl: string, supabaseAnonKey: string, event: NextFetchEvent) {
+  return swr("redirects", getRedirectsCache(), () => loadActiveRedirects(supabaseUrl, supabaseAnonKey), event);
+}
 
+async function loadActiveRedirects(supabaseUrl: string, supabaseAnonKey: string): Promise<Map<string, RedirectRow>> {
   const res = await fetch(
     `${supabaseUrl}/rest/v1/seo_redirects?is_active=eq.true&select=source_path,destination_path,redirect_type`,
-    { headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` }, cache: "no-store" }
+    { headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` }, cache: "no-store", signal: AbortSignal.timeout(MIDDLEWARE_SUPABASE_TIMEOUT_MS) }
   );
   if (!res.ok) throw new Error(`seo_redirects fetch failed: ${res.status}`);
 
@@ -744,7 +794,7 @@ async function getActiveRedirects(supabaseUrl: string, supabaseAnonKey: string):
  * "no redirect", since a broken redirect lookup should never be able to
  * take the whole site down.
  */
-async function applyRedirect(request: NextRequest): Promise<NextResponse | null> {
+async function applyRedirect(request: NextRequest, event: NextFetchEvent): Promise<NextResponse | null> {
   const path = request.nextUrl.pathname;
   // Skip the lookup for anything that's obviously not a page a redirect
   // would target — keeps the common case (static assets, API, admin) from
@@ -758,7 +808,7 @@ async function applyRedirect(request: NextRequest): Promise<NextResponse | null>
     const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!supabaseUrl || !supabaseAnonKey) return null;
 
-    const redirects = await getActiveRedirects(supabaseUrl, supabaseAnonKey);
+    const redirects = await getActiveRedirects(supabaseUrl, supabaseAnonKey, event);
     const match = redirects.get(path);
     if (!match) return null;
 
